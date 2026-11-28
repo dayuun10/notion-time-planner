@@ -4,7 +4,15 @@ let state = freshState(), gesture = null, editing = null, store = null;
 const pageParameter = new URLSearchParams(location.search).get('page');
 let completionMode = false, completed = Array(COUNT).fill(false);
 const completionKey = 'notion-time-grid-completed-v1:' + (pageParameter?.replaceAll('-', '').toLowerCase() ?? 'legacy');
-function clockPosition(date = new Date()) { return ((date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60 - 300 + 1440) % 1440) / 10; }
+let plannerDate = null;
+function clockPosition(date = new Date()) {
+  if (pageParameter) {
+    if (!plannerDate) return NaN;
+    const [year, month, day] = plannerDate.split('-').map(Number);
+    return (date - new Date(year, month - 1, day, 5)) / 600000;
+  }
+  return ((date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60 - 300 + 1440) % 1440) / 10;
+}
 function completionRange(start, end, value) { return completed.map((old, i) => i >= Math.min(start, end) && i <= Math.max(start, end) && i < Math.floor(clockPosition()) ? value : old); }
 try { const saved = JSON.parse(localStorage.getItem(completionKey)); if (Array.isArray(saved) && saved.length === COUNT && saved.every(v => typeof v === 'boolean')) completed = saved; } catch { notice('수행 완료 기록을 불러오지 못했어요. 저장 공간을 확인해 주세요.'); }
 const clockStyle = document.createElement('style');
@@ -53,6 +61,7 @@ function renderGrid(values = gesture && !gesture.completion ? paintRange(state.c
   const position = clockPosition(), current = Math.floor(position);
   const done = gesture?.completion ? completionRange(gesture.start, gesture.end, gesture.markedValue) : completed;
   const colorMap = new Map([...(state.pageColors ?? []), ...state.colors].map(c => [c.id, c]));
+  currentSubject.hidden = !Number.isFinite(position) || position < 0 || position >= COUNT;
   const subjectText = '현재 진행 중\n' + (waiting ? '계획 없음' : colorMap.get(state.cells[current])?.name ?? '계획 없음');
   if (currentSubject.textContent !== subjectText) currentSubject.textContent = subjectText;
   cells.forEach((cell, i) => {
@@ -111,7 +120,7 @@ $('delete').addEventListener('click', () => {
 function focusCell(index) { cells.forEach((c, i) => c.tabIndex = i === index ? 0 : -1); cells[index].focus({ preventScroll: true }); }
 function begin(index, pointerId = null) {
   if ((!state.selected && !completionMode) || waiting) return;
-  if (completionMode && index >= Math.floor(clockPosition())) return;
+  if (completionMode && (!Number.isFinite(clockPosition()) || index >= Math.floor(clockPosition()))) return;
   gesture = { start: index, end: index, color: state.cells[index] === state.selected ? null : state.selected, pointerId, completion: completionMode, markedValue: !completed[index] };
   renderGrid();
 }
@@ -175,3 +184,25 @@ renderPalette(); renderGrid();
 
 setInterval(() => renderGrid(), 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) renderGrid(); });
+
+async function loadPlannerDate() {
+  try {
+    normalizePageId(pageParameter);
+    const response = await fetch('/api/planner-date?page=' + encodeURIComponent(pageParameter), { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('Date unavailable');
+    const data = await response.json();
+    let day = data.date;
+    if (!day && typeof data.createdTime === 'string') {
+      const created = new Date(data.createdTime);
+      if (!Number.isFinite(created.getTime())) throw new Error('Invalid creation time');
+      day = [created.getFullYear(), String(created.getMonth() + 1).padStart(2, '0'), String(created.getDate()).padStart(2, '0')].join('-');
+    }
+    if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('Invalid date');
+    const [year, month, date] = day.split('-').map(Number);
+    const checked = new Date(year, month - 1, date);
+    if (checked.getFullYear() !== year || checked.getMonth() !== month - 1 || checked.getDate() !== date) throw new Error('Invalid date');
+    plannerDate = day;
+    renderGrid();
+  } catch { notice('시간표 날짜를 불러오지 못했어요. 페이지를 새로고침해 주세요.'); }
+}
+if (pageParameter) loadPlannerDate();
