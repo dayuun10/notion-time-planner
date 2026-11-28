@@ -14,7 +14,7 @@
 
 ## Vercel에 반영
 
-이 폴더의 내용을 기존 `dayuun10/notion-time-planner` 저장소에 넣습니다. `api`, `lib`, `dist`, `tests`, `public`, `build.mjs`, `package.json`, `vercel.json`을 포함합니다. `.env.example`은 입력할 환경 변수의 예시이며 실제 토큰을 커밋하지 않습니다.
+이 폴더의 내용을 기존 `dayuun10/notion-time-planner` 저장소에 넣습니다. `api`, `lib`, `dist`, `tests`, `public`, `build.mjs`, `package.json`, `vercel.json`을 포함합니다. 실제 토큰을 커밋하지 않습니다.
 
 Vercel의 Framework Preset은 Other입니다. 빌드 명령과 출력 폴더는 `vercel.json`이 각각 `node build.mjs`, `public`으로 지정합니다. 설치할 외부 라이브러리는 없습니다. 기존 `/time-planner.html` 주소와 기본 `/` 주소를 모두 유지합니다.
 
@@ -28,14 +28,13 @@ ZIP의 최상위 `index.html`은 단독 실행할 수 있는 완성본이며 `pu
 
 | 이름 | 값 |
 | --- | --- |
-| `NOTION_DATABASE_ID` | `38473b0b36ef80239258c9eb6bd3115d` |
-| `WIDGET_ORIGIN` | `https://notion-time-planner.vercel.app` |
 | `NOTION_API_TOKEN` | 노션 내부 연결의 비밀 토큰 |
-| `NOTION_WEBHOOK_SETUP` | 처음에만 `true` |
+
+데이터베이스 ID와 위젯 주소는 `lib/webhook.mjs`에 고정돼 있습니다. `NOTION_DATABASE_ID`, `WIDGET_ORIGIN`, `NOTION_WEBHOOK_SETUP` 환경 변수는 필요하지 않습니다. 이전에 등록했다면 삭제해도 됩니다.
 
 4. 노션 연결의 Webhooks에서 `https://notion-time-planner.vercel.app/api/notion-webhook`을 구독 주소로 등록합니다. 이벤트는 `page.created`, `page.content_updated`를 선택합니다. 두 번째 이벤트는 페이지 생성 직후 템플릿 내용이 늦게 복사되는 경우를 처리합니다.
-5. 노션이 보내는 검증 토큰은 설정 모드에서만 Vercel의 비공개 Runtime Logs에 표시됩니다. 본인 Vercel 로그에서 복사하여 노션의 Verify에 붙여넣습니다. 이 토큰은 비밀이며 공개하거나 저장소에 올리지 않습니다.
-6. 같은 검증 토큰을 Vercel의 `NOTION_WEBHOOK_VERIFICATION_TOKEN`에 넣고, `NOTION_WEBHOOK_SETUP`은 삭제하거나 `false`로 바꾼 뒤 재배포합니다. 이후 토큰은 로그에 표시하지 않으며 모든 이벤트의 HMAC 서명을 검증합니다.
+5. 노션이 보내는 검증 토큰은 검증 토큰이 아직 설정되지 않은 초기 연결 단계에서만 Vercel의 비공개 Runtime Logs에 표시됩니다. 별도의 `true` 설정은 필요 없습니다. 본인 Vercel 로그에서 복사하여 노션의 Verify에 붙여넣습니다. 이 토큰은 비밀이며 공개하거나 저장소에 올리지 않습니다.
+6. 같은 검증 토큰을 Vercel의 `NOTION_WEBHOOK_VERIFICATION_TOKEN`에 넣고 재배포합니다. 이후 초기 연결 처리는 자동으로 닫히며 모든 이벤트의 HMAC 서명을 검증합니다. 이 값 역시 비밀 토큰이므로 환경 변수에 보관합니다.
 7. 노션 데이터베이스 템플릿에는 일반 임베드로 `https://notion-time-planner.vercel.app/`를 넣습니다. `?page=...`가 붙은 특정 날짜의 주소를 템플릿에 넣지 마세요. 동기화 블록 안에 넣으면 안 됩니다.
 8. 새 페이지를 만든 뒤 연결이 반영되기를 기다립니다. 웹훅 전달에 지연이 있을 수 있으며 화면이 바뀌지 않으면 페이지를 다시 엽니다. 주소가 `?page=해당페이지ID`로 변경되면 입력할 수 있습니다.
 
@@ -49,4 +48,4 @@ ZIP의 최상위 `index.html`은 단독 실행할 수 있는 완성본이며 `pu
 
 `npm test`로 시간 범위·페이지별 저장·설정 공유·과거 기록 보존·서명 검증·데이터베이스 범위 제한·중복 이벤트·늦은 템플릿 복사를 확인합니다. `npm run build`로 단독 HTML과 Vercel 정적 파일을 만듭니다. 외부 의존성은 없습니다.
 
-이번 수정에서 자동 테스트 24개와 빌드가 통과했습니다. 웹훅 테스트의 Notion 응답은 모의 응답입니다. 실제 노션 연결·Vercel 배포·노션 앱 내 저장·임베드 세로 조절은 아직 검증하지 못했습니다. 현재 환경에서 로컬 미리보기 서버 실행과 파일 URL 접근이 제한돼 화면 검증을 완료하지 못했습니다.
+이번 수정에서 자동 테스트 26개와 빌드가 통과했습니다. 웹훅 테스트의 Notion 응답은 모의 응답입니다. 실제 노션 연결·Vercel 배포·노션 앱 내 저장·임베드 세로 조절은 아직 검증하지 못했습니다. 현재 환경에서 로컬 미리보기 서버 실행과 파일 URL 접근이 제한돼 화면 검증을 완료하지 못했습니다.
