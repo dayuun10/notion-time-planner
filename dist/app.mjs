@@ -2,6 +2,14 @@ import { COUNT, STORAGE_KEY, SHARED_KEY, PLAN_PREFIX, freshState, validateState,
 const $ = id => document.getElementById(id);
 let state = freshState(), gesture = null, editing = null, store = null;
 const pageParameter = new URLSearchParams(location.search).get('page');
+let completionMode = false, completed = Array(COUNT).fill(false);
+const completionKey = 'notion-time-grid-completed-v1:' + (pageParameter?.replaceAll('-', '').toLowerCase() ?? 'legacy');
+function clockPosition(date = new Date()) { return ((date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60 - 300 + 1440) % 1440) / 10; }
+function completionRange(start, end, value) { return completed.map((old, i) => i >= Math.min(start, end) && i <= Math.max(start, end) && i < Math.floor(clockPosition()) ? value : old); }
+try { const saved = JSON.parse(localStorage.getItem(completionKey)); if (Array.isArray(saved) && saved.length === COUNT && saved.every(v => typeof v === 'boolean')) completed = saved; } catch { notice('수행 완료 기록을 불러오지 못했어요. 저장 공간을 확인해 주세요.'); }
+const clockStyle = document.createElement('style');
+clockStyle.textContent = '.cell{position:relative}.cell::before,.cell::after{pointer-events:none}.cell.past::before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.19)}.cell.now::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--now-x);background:rgba(0,0,0,.19)}.cell.now::after{content:"";position:absolute;top:0;bottom:0;left:var(--now-x);width:2px;background:#ef3333;z-index:3;transform:translateX(-1px)}.cell.done::before{content:"";position:absolute;inset:0;background:linear-gradient(rgba(34,197,94,.3),rgba(34,197,94,.3)),linear-gradient(rgba(0,0,0,.19),rgba(0,0,0,.19));border:2px solid #22a455;border-radius:2px}.completion-tool{margin-top:8px;color:#208847}.completion-tool[aria-pressed="true"]{border-color:#22a455;background:rgba(34,197,94,.12)}';
+document.head.append(clockStyle);
 let waiting = !pageParameter && window.self !== window.top;
 function notice(text) { $('notice').textContent = text; $('notice').hidden = !text; }
 try {
@@ -35,12 +43,18 @@ const cells = Array.from({ length: COUNT }, (_, i) => {
   const cell = document.createElement('button'); cell.type = 'button'; cell.className = 'cell'; cell.dataset.index = i;
   cell.tabIndex = i === 0 ? 0 : -1; cell.disabled = waiting; $('grid').append(cell); return cell;
 });
-function renderGrid(values = state.cells) {
+function renderGrid(values = gesture && !gesture.completion ? paintRange(state.cells, gesture.start, gesture.end, gesture.color) : state.cells) {
+  const position = clockPosition(), current = Math.floor(position);
+  const done = gesture?.completion ? completionRange(gesture.start, gesture.end, gesture.markedValue) : completed;
   const colorMap = new Map([...(state.pageColors ?? []), ...state.colors].map(c => [c.id, c]));
   cells.forEach((cell, i) => {
     const color = colorMap.get(values[i]);
     cell.style.backgroundColor = color?.color ?? '#ffffff';
-    cell.setAttribute('aria-label', `${i >= 114 ? '다음 날 ' : ''}${timeAt(i)}–${timeAt(i + 1)}, ${color?.name ?? '비어 있음'}`);
+    cell.classList.toggle('past', i < current);
+    cell.classList.toggle('now', i === current);
+    cell.classList.toggle('done', done[i]);
+    cell.style.setProperty('--now-x', ((position - current) * 100) + '%');
+    cell.setAttribute('aria-label', `${i >= 114 ? '다음 날 ' : ''}${timeAt(i)}–${timeAt(i + 1)}, ${color?.name ?? '비어 있음'}${done[i] ? ', 수행 완료' : ''}`);
     cell.classList.toggle('preview', !!gesture && i >= Math.min(gesture.start, gesture.end) && i <= Math.max(gesture.start, gesture.end));
   });
 }
@@ -48,15 +62,18 @@ function renderPalette() {
   $('palette').replaceChildren();
   state.colors.forEach(color => {
     const row = document.createElement('div'); row.className = 'palette-row';
-    const choose = document.createElement('button'); choose.type = 'button'; choose.className = 'choose'; choose.setAttribute('aria-pressed', String(state.selected === color.id)); choose.title = `${color.name} 선택`;
+    const choose = document.createElement('button'); choose.type = 'button'; choose.className = 'choose'; choose.setAttribute('aria-pressed', String(!completionMode && state.selected === color.id)); choose.title = `${color.name} 선택`;
     const swatch = document.createElement('span'); swatch.className = 'swatch'; swatch.style.backgroundColor = color.color;
     const name = document.createElement('span'); name.className = 'palette-name'; name.textContent = color.name;
     choose.append(swatch, name);
-    choose.addEventListener('click', () => { state.selected = color.id; save(true); renderPalette(); });
+    choose.addEventListener('click', () => { completionMode = false; state.selected = color.id; save(true); renderPalette(); });
     const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'edit'; edit.setAttribute('aria-label', `${color.name} 편집`);
     edit.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="m12 4 4 4M4 12l9-9a2 2 0 0 1 3 3l-9 9-4 1z"/></svg>';
     edit.addEventListener('click', () => openEditor(color)); row.append(choose, edit); $('palette').append(row);
   });
+  const completeButton = document.createElement('button'); completeButton.type = 'button'; completeButton.className = 'add completion-tool'; completeButton.textContent = '수행 완료'; completeButton.setAttribute('aria-pressed', String(completionMode)); completeButton.disabled = waiting;
+  completeButton.addEventListener('click', () => { completionMode = !completionMode; renderPalette(); });
+  $('palette').append(completeButton);
 }
 function openEditor(color = null) {
   editing = color?.id ?? null;
@@ -85,16 +102,22 @@ $('delete').addEventListener('click', () => {
 });
 function focusCell(index) { cells.forEach((c, i) => c.tabIndex = i === index ? 0 : -1); cells[index].focus({ preventScroll: true }); }
 function begin(index, pointerId = null) {
-  if (!state.selected || waiting) return;
-  gesture = { start: index, end: index, color: state.cells[index] === state.selected ? null : state.selected, pointerId };
-  renderGrid(paintRange(state.cells, index, index, gesture.color));
+  if ((!state.selected && !completionMode) || waiting) return;
+  if (completionMode && index >= Math.floor(clockPosition())) return;
+  gesture = { start: index, end: index, color: state.cells[index] === state.selected ? null : state.selected, pointerId, completion: completionMode, markedValue: !completed[index] };
+  renderGrid();
 }
 function extend(index) {
-  gesture.end = index; renderGrid(paintRange(state.cells, gesture.start, index, gesture.color));
+  gesture.end = index; renderGrid();
 }
 function finish(cancel = false) {
   if (!gesture) return;
-  if (!cancel) { state.cells = paintRange(state.cells, gesture.start, gesture.end, gesture.color); save(); }
+  if (!cancel) {
+    if (gesture.completion) {
+      completed = completionRange(gesture.start, gesture.end, gesture.markedValue);
+      try { localStorage.setItem(completionKey, JSON.stringify(completed)); } catch { notice('수행 완료 기록을 저장하지 못했어요. 저장 공간을 확인해 주세요.'); }
+    } else { state.cells = paintRange(state.cells, gesture.start, gesture.end, gesture.color); save(); }
+  }
   gesture = null; renderGrid();
 }
 function pointIndex(event) {
@@ -106,8 +129,8 @@ function pointIndex(event) {
 $('grid').addEventListener('pointerdown', event => {
   if (event.button !== 0 || !event.isPrimary || gesture) return;
   const index = Number(event.target.closest('.cell')?.dataset.index);
-  if (!Number.isInteger(index) || !state.selected) return;
-  event.preventDefault(); focusCell(index); begin(index, event.pointerId); $('grid').setPointerCapture(event.pointerId);
+  if (!Number.isInteger(index) || (!state.selected && !completionMode)) return;
+  event.preventDefault(); focusCell(index); begin(index, event.pointerId); if (gesture) $('grid').setPointerCapture(event.pointerId);
 });
 $('grid').addEventListener('pointermove', event => { if (gesture?.pointerId === event.pointerId) extend(pointIndex(event)); });
 $('grid').addEventListener('pointerup', event => {
@@ -141,3 +164,6 @@ window.addEventListener('storage', event => {
   } catch { notice('다른 창의 변경 사항을 불러오지 못했어요. 새로고침해 주세요.'); }
 });
 renderPalette(); renderGrid();
+
+setInterval(() => renderGrid(), 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) renderGrid(); });
