@@ -1,0 +1,6 @@
+{
+  "framework": null,
+  "buildCommand": "node build.mjs",
+  "outputDirectory": "public",
+  "functions": { "api/notion-webhook.js": { "maxDuration": 60 } }
+}
