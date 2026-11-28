@@ -8,8 +8,14 @@ function clockPosition(date = new Date()) { return ((date.getHours() * 60 + date
 function completionRange(start, end, value) { return completed.map((old, i) => i >= Math.min(start, end) && i <= Math.max(start, end) && i < Math.floor(clockPosition()) ? value : old); }
 try { const saved = JSON.parse(localStorage.getItem(completionKey)); if (Array.isArray(saved) && saved.length === COUNT && saved.every(v => typeof v === 'boolean')) completed = saved; } catch { notice('수행 완료 기록을 불러오지 못했어요. 저장 공간을 확인해 주세요.'); }
 const clockStyle = document.createElement('style');
-clockStyle.textContent = '.cell{position:relative}.cell::before,.cell::after{pointer-events:none}.cell.past{border-right-color:#8a909b;border-bottom-color:#6d7787;--past-left:0px;--past-top:0px;box-shadow:var(--past-left) 0 0 #6d7787,0 var(--past-top) 0 #6d7787}.cell.past:nth-child(6n+1){--past-left:-1px}.cell.past:nth-child(-n+6){--past-top:-1px}.cell.past::before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.3)}.cell.now::before{content:"";position:absolute;inset:0 auto -1px 0;width:var(--now-x);background:rgba(0,0,0,.3);z-index:1}.cell.now::after{content:"";position:absolute;top:0;bottom:0;left:var(--now-x);width:2px;background:#ef3333;z-index:3;transform:translateX(-1px)}.cell.done::before{content:"";position:absolute;inset:0;background:linear-gradient(rgba(34,197,94,.3),rgba(34,197,94,.3)),linear-gradient(rgba(0,0,0,.3),rgba(0,0,0,.3));border:solid #22a455;border-width:var(--done-border,2px);border-radius:0;inset:0 -1px -1px 0;z-index:2}.completion-tool{margin-top:8px;color:#208847}.completion-tool[aria-pressed="true"]{border-color:#22a455;background:rgba(34,197,94,.12)}';
+clockStyle.textContent = '.cell{position:relative}.cell::before,.cell::after{pointer-events:none}.cell.past{border-right-color:#8a909b;border-bottom-color:#6d7787;--past-left:0px;--past-top:0px;box-shadow:var(--past-left) 0 0 var(--past-line,#6d7787),0 var(--past-top) 0 var(--past-line,#6d7787)}.cell.past:nth-child(6n+1){--past-left:-1px}.cell.past:nth-child(-n+6){--past-top:-1px}.cell.past::before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.3)}.cell.now::before{content:"";position:absolute;inset:0 auto -1px 0;width:var(--now-x);background:rgba(0,0,0,.3);z-index:1}.cell.now::after{content:"";position:absolute;top:0;bottom:0;left:var(--now-x);width:2px;background:#ef3333;z-index:3;transform:translateX(-1px)}.cell.past.done{border-right-color:#bbc4d2;border-bottom-color:#93a2b7;--past-line:#93a2b7}.cell.done::before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.05)}.completion-tool{margin-top:8px;color:#30343b}.completion-tool[aria-pressed="true"]{border-color:#656e7c;background:rgba(0,0,0,.05)}';
+clockStyle.textContent += 'aside{display:flex;flex-direction:column}#palette,#add{flex-shrink:0}#current-subject{margin: auto 0 0;padding-top:20px;text-align:right;font-size:.875rem;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere;flex-shrink:0}';
 document.head.append(clockStyle);
+const currentSubject = document.createElement('p');
+currentSubject.id = 'current-subject';
+currentSubject.setAttribute('role', 'status');
+currentSubject.setAttribute('aria-live', 'polite');
+document.querySelector('aside').append(currentSubject);
 let waiting = !pageParameter && window.self !== window.top;
 function notice(text) { $('notice').textContent = text; $('notice').hidden = !text; }
 try {
@@ -47,13 +53,14 @@ function renderGrid(values = gesture && !gesture.completion ? paintRange(state.c
   const position = clockPosition(), current = Math.floor(position);
   const done = gesture?.completion ? completionRange(gesture.start, gesture.end, gesture.markedValue) : completed;
   const colorMap = new Map([...(state.pageColors ?? []), ...state.colors].map(c => [c.id, c]));
+  const subjectText = '현재 진행 중\n' + (waiting ? '계획 없음' : colorMap.get(state.cells[current])?.name ?? '계획 없음');
+  if (currentSubject.textContent !== subjectText) currentSubject.textContent = subjectText;
   cells.forEach((cell, i) => {
     const color = colorMap.get(values[i]);
     cell.style.backgroundColor = color?.color ?? '#ffffff';
     cell.classList.toggle('past', i < current);
     cell.classList.toggle('now', i === current);
     cell.classList.toggle('done', done[i]);
-    cell.style.setProperty('--done-border', [i >= 6 && done[i - 6], i % 6 < 5 && done[i + 1], i + 6 < COUNT && done[i + 6], i % 6 > 0 && done[i - 1]].map(joined => joined ? '0px' : '2px').join(' '));
     cell.style.setProperty('--now-x', ((position - current) * 100) + '%');
     cell.setAttribute('aria-label', `${i >= 114 ? '다음 날 ' : ''}${timeAt(i)}–${timeAt(i + 1)}, ${color?.name ?? '비어 있음'}${done[i] ? ', 수행 완료' : ''}`);
     cell.classList.toggle('preview', !!gesture && i >= Math.min(gesture.start, gesture.end) && i <= Math.max(gesture.start, gesture.end));
