@@ -25,9 +25,9 @@ function save(paletteChanged = false) {
   }
   catch { notice('변경 사항을 저장하지 못했어요. 이 환경에서 저장 공간을 허용해 주세요.'); }
 }
-for (let row = 0; row <= 24; row++) {
+for (let row = 0; row < 24; row++) {
   const label = document.createElement('span');
-  label.className = 'hour'; label.style.top = `${row / 24 * 100}%`;
+  label.className = 'hour'; label.style.top = `${(row + 0.5) / 24 * 100}%`;
   label.textContent = String((row + 5) % 24).padStart(2, '0');
   $('hours').append(label);
 }
